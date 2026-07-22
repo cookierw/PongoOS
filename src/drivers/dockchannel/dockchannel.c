@@ -47,7 +47,9 @@ void dockchannel_init(void)
     if (socnum != 0x8012 && socnum != 0x8020)
         return;
 
-    dt_node_t *node = dt_get("/arm-io/dockchannel-uart");
+    dt_node_t *node = dt_find(gDeviceTree, "/arm-io/dockchannel-uart");
+    if (!node)
+        return;
     gDockchannelBase = gIOBase + dt_node_u64(node, "reg", 0);
 
     char reorder[6] = {'1','3','2','6','4','5'};

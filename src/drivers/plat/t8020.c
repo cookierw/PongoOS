@@ -30,11 +30,19 @@ static bool t8020_probe(struct hal_platform_driver* device_driver, struct hal_pl
 }
 
 static struct usb_regs t8020_usb_regs = {
+#if PONGO_T8020_J171A
+    // J171a DeviceTree: USBCTLREG, USB2HOST0, USB2DEV.
+    .reg1 = 0x3b0802b0,
+    .reg2 = 0x3b0802b8,
+    .reg3 = 0x3b0802c0,
+    .dma_map = NULL,
+#else
     .reg1 = 0x3b0802a8, // USB
     .reg2 = 0x3b0802b0, // USBCTLREG
     .reg3 = 0x3b0802a8, // Match the existing three-gate bring-up contract.
+    .dma_map = t8020_usb_dart_map,
+#endif
     .otg_irq = 0x1c3,
-    .dma_map = t8020_usb_dart_map
 };
 
 static bool t8020_get_platform_value(const char* name, void* value, size_t* size) {
