@@ -36,6 +36,17 @@
 #include <pongo.h>
 #include <xnu/xnu.h>
 
+// KPF_NO_JIT forces every patchset through the C interpreter in xnu_pf_apply
+// instead of the JIT fastpath. The JIT ptr-comparison path dereferences a
+// decoded pointer without the range check the C path performs (xnu.c), which
+// data-aborts on some kernels; the interpreter is functionally equivalent and
+// only runs once at boot.
+#ifdef KPF_NO_JIT
+#define KPF_EMIT(ps) do { (void)(ps); } while(0)
+#else
+#define KPF_EMIT(ps) xnu_pf_emit(ps)
+#endif
+
 uint32_t offsetof_p_flags;
 palerain_option_t palera1n_flags;
 
@@ -1509,6 +1520,13 @@ bool kpf_amfi_execve_tail(struct xnu_pf_patch* patch, uint32_t* opcode_stream) {
 bool kpf_amfi_sha1(struct xnu_pf_patch* patch, uint32_t* opcode_stream) {
     uint32_t* cmp = find_next_insn(opcode_stream, 0x10, 0x7100081f, 0xFFFFFFFF); // cmp w0, 2
     if (!cmp) {
+        cmp = find_next_insn(opcode_stream, 0x10, 0x6b00001f, 0xFFFFFFFF); // cmp w0, w0
+        if(cmp)
+        {
+            puts("KPF: AMFI hashtype already patched");
+            xnu_pf_disable_patch(patch);
+            return true;
+        }
         DEVLOG("kpf_amfi_sha1: failed to find cmp");
         return false;
     }
@@ -1771,6 +1789,15 @@ void kpf_amfi_kext_patches(xnu_pf_patchset_t* patchset) {
     //
     // We find the "sub wN, w1, 0x5a", then the "mov w2, 0x10; bl ..." after that, then the "bl" after that.
     // /x 20680151:e0ffffff
+    uint64_t iii_matches[] = {
+        0x51016820, // sub wN, w1, 0x5a
+    };
+    uint64_t iii_masks[] = {
+        0xffffffe0,
+    };
+    xnu_pf_maskmatch(patchset, "amfi_mac_syscall_alt", iii_matches, iii_masks,
+        sizeof(iii_matches) / sizeof(uint64_t), false,
+        (void *)kpf_amfi_mac_syscall);
 
     // tvOS/audioOS 16 and bridgeOS 7 apparently got some cases removed, so their codegen looks different again.
     //
@@ -2426,6 +2453,7 @@ static void kpf_cmd(void)
         &kpf_shellcode,
         &kpf_overlay,
         &kpf_ramdisk,
+        &kpf_sepless,
         &kpf_spawn_validate_persona,
         &kpf_trustcache,
         &kpf_vfs,
@@ -2679,7 +2707,7 @@ static void kpf_cmd(void)
                     panic("Failed to find segment %s in %s", patch->segment, patch->bundle ? patch->bundle : "XNU");
                 }
             }
-            xnu_pf_emit(patchset);
+            KPF_EMIT(patchset);
             xnu_pf_apply(range, patchset);
             xnu_pf_patchset_destroy(patchset);
             free(range);
@@ -2703,7 +2731,7 @@ static void kpf_cmd(void)
         }
     }
 
-    xnu_pf_emit(apfs_patchset);
+    KPF_EMIT(apfs_patchset);
     xnu_pf_apply(apfs_text_exec_range, apfs_patchset);
     xnu_pf_patchset_destroy(apfs_patchset);
 
@@ -2711,14 +2739,14 @@ static void kpf_cmd(void)
     struct mach_header_64* amfi_header = xnu_pf_get_kext_header(hdr, "com.apple.driver.AppleMobileFileIntegrity");
     xnu_pf_range_t* amfi_text_exec_range = xnu_pf_section(amfi_header, "__TEXT_EXEC", "__text");
     kpf_amfi_kext_patches(amfi_patchset);
-    xnu_pf_emit(amfi_patchset);
+    KPF_EMIT(amfi_patchset);
     xnu_pf_apply(amfi_text_exec_range, amfi_patchset);
     xnu_pf_patchset_destroy(amfi_patchset);
 
     if (protobox_used) {
         xnu_pf_patchset_t* sandbox_patchset = xnu_pf_patchset_create(XNU_PF_ACCESS_32BIT);
         kpf_sandbox_kext_patches(sandbox_patchset);
-        xnu_pf_emit(sandbox_patchset);
+        KPF_EMIT(sandbox_patchset);
         xnu_pf_apply(sandbox_text_exec_range, sandbox_patchset);
         xnu_pf_patchset_destroy(sandbox_patchset);
     }
@@ -2752,7 +2780,7 @@ static void kpf_cmd(void)
         traps_match_fileset, traps_mask_fileset,
         sizeof(traps_match_fileset) / sizeof(uint64_t), false,
         (void *)mach_traps_fileset_callback);
-    xnu_pf_emit(xnu_data_const_patchset);
+    KPF_EMIT(xnu_data_const_patchset);
     xnu_pf_apply(data_const_range, xnu_data_const_patchset);
     xnu_pf_patchset_destroy(xnu_data_const_patchset);
     if(!found_mach_traps)
@@ -2764,7 +2792,7 @@ static void kpf_cmd(void)
     xnu_pf_ptr_to_data(sandbox_data_const_patchset, 0, protobox_string_range,
         "Seatbelt sandbox policy", strlen("Seatbelt sandbox policy") + 1,
         true, (void *)sb_ops_callback);
-    xnu_pf_emit(sandbox_data_const_patchset);
+    KPF_EMIT(sandbox_data_const_patchset);
     xnu_pf_apply(sandbox_data_const_range, sandbox_data_const_patchset);
     xnu_pf_patchset_destroy(sandbox_data_const_patchset);
 
@@ -2791,7 +2819,7 @@ static void kpf_cmd(void)
         }
     }
 
-    xnu_pf_emit(xnu_text_exec_patchset);
+    KPF_EMIT(xnu_text_exec_patchset);
     xnu_pf_apply(text_exec_range, xnu_text_exec_patchset);
     xnu_pf_patchset_destroy(xnu_text_exec_patchset);
 

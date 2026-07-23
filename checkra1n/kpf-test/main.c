@@ -316,6 +316,44 @@ static void load_overlay_for_test(const char *path)
            (uint32_t)st.st_size);
 }
 
+static void load_ramdisk_for_test(const char *path)
+{
+    int fd = open(path, O_RDONLY);
+    if(fd == -1)
+    {
+        fprintf(stderr, "open ramdisk %s: %s\n", path, strerror(errno));
+        exit(-1);
+    }
+
+    struct stat st;
+    if(fstat(fd, &st) != 0 || st.st_size <= 0 || (uint64_t)st.st_size > UINT32_MAX)
+    {
+        fprintf(stderr, "invalid ramdisk %s\n", path);
+        exit(-1);
+    }
+
+    ramdisk_buf = malloc((size_t)st.st_size);
+    if(!ramdisk_buf)
+    {
+        fprintf(stderr, "malloc ramdisk: %s\n", strerror(errno));
+        exit(-1);
+    }
+    for(off_t offset = 0; offset < st.st_size;)
+    {
+        ssize_t nr = read(fd, ramdisk_buf + offset, (size_t)(st.st_size - offset));
+        if(nr <= 0)
+        {
+            fprintf(stderr, "read ramdisk %s: %s\n", path,
+                    nr < 0 ? strerror(errno) : "unexpected EOF");
+            exit(-1);
+        }
+        offset += nr;
+    }
+    close(fd);
+    ramdisk_size = (uint32_t)st.st_size;
+    printf("Loaded KPF test ramdisk %s (0x%x bytes)\n", path, ramdisk_size);
+}
+
 void invalidate_icache(void)
 {
     // Kinda jank, but we know we're only gonna clean the JIT areas...
@@ -637,9 +675,15 @@ static void __attribute__((noreturn)) process_kernel(int fd)
     }
 
     printf("Kernel at 0x%llx, entry at 0x%llx", (uint64_t)mem, (uint64_t)gEntryPoint);
-    palera1n_flags = palerain_option_rootful;
+    const char *flags = getenv("KPF_TEST_FLAGS");
+    palera1n_flags = flags ? strtoull(flags, NULL, 0) : palerain_option_rootful;
 
     module_entry();
+    const char *ramdisk_path = getenv("KPF_TEST_RAMDISK");
+    if(ramdisk_path && ramdisk_path[0] != '\0')
+    {
+        load_ramdisk_for_test(ramdisk_path);
+    }
     const char *overlay_path = getenv("KPF_TEST_OVERLAY");
     if(overlay_path && overlay_path[0] != '\0')
     {

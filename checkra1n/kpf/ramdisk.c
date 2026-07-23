@@ -156,7 +156,7 @@ static void kpf_ramdisk_bootprep(struct mach_header_64 *hdr)
     }
 
 #if !defined(KPF_TEST)
-    char BSDName[16];
+    char BSDName[16] = {};
     /* have SSV and rootful */
     if ((palera1n_flags & (palerain_option_rootful | palerain_option_ssv)) == (palerain_option_rootful | palerain_option_ssv)) {
         dt_node_t* chosen = dt_find(gDeviceTree, "chosen");

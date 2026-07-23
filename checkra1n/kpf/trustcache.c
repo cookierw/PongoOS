@@ -48,6 +48,13 @@ static bool kpf_trustcache_new_callback(struct xnu_pf_patch *patch, uint32_t *op
     uint32_t *start = find_prev_insn(opcode_stream, 20, 0xd10003ff, 0xffc003ff);
     if(!start)
     {
+        start = find_prev_insn(opcode_stream, 20, 0xd2800020, 0xffffffff);
+        if(start && start[1] == 0xb4000042 && start[2] == 0xf9000040 &&
+           start[3] == RET)
+        {
+            puts("KPF: Trustcache already patched");
+            return true;
+        }
         panic_at(opcode_stream, "kpf_trustcache: Failed to find start of function");
     }
 

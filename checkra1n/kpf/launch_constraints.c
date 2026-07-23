@@ -50,6 +50,13 @@ static bool kpf_launch_constraints_callback(struct xnu_pf_patch *patch, uint32_t
     }
     found_launch_constraints = true;
 
+    uint32_t *prepatched = find_prev_insn(opcode_stream, 0x100, 0x52800000, 0xffffffff);
+    if(prepatched && prepatched[1] == RET)
+    {
+        puts("KPF: Launch constraints already patched");
+        return true;
+    }
+
     uint32_t *stp = find_prev_insn(opcode_stream, 0x100, 0xa9007bfd, 0xffc07fff); // stp x29, x30, [sp, ...]
     if(!stp)
     {
