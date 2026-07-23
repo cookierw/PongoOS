@@ -58,10 +58,8 @@ void patch_bootloader(void* boot_image)
         // Start by finding "movz x18, 0"
         if(*p == 0xd2800012)
         {
-#if PONGO_SRAM_BASE == 0x180000000
             // Make it load Pongo's base address instead
             *p = 0xb26107f2; // orr x18, xzr, 0x180000000
-#endif
             // Now find the next ret
             for(; p < end; ++p)
             {
@@ -76,16 +74,7 @@ void patch_bootloader(void* boot_image)
                 goto fail;
             }
             // Patch it
-#if PONGO_SRAM_BASE == 0x180000000
             *p = 0xd61f0240; // br x18
-#else
-            intptr_t delta = (intptr_t)PONGO_SRAM_BASE - (intptr_t)p;
-            if((delta & 3) || delta < -(1 << 27) || delta >= (1 << 27))
-            {
-                goto fail;
-            }
-            *p = 0x14000000 | (((uint64_t)delta >> 2) & 0x03ffffff); // b Pongo
-#endif
             break;
         }
     }
