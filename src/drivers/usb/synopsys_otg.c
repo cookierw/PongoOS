@@ -1820,10 +1820,19 @@ void usb_main(void) {
 static uint64_t reg1=0, reg2=0, reg3=0;
 static void usb_bringup(dt_node_t *otgphyctrl)
 {
+#if !PONGO_T8020_J171A
     // Get these before we touch HW
     uint32_t cfg0 = dt_node_u32(otgphyctrl, "cfg0-device", 0);
     uint32_t cfg1 = dt_node_u32(otgphyctrl, "cfg1-device", 0);
+#else
+    (void)otgphyctrl;
+#endif
 
+#if PONGO_T8020_J171A
+    // yoloDFU hands off directly from an active ROM USB receive session.
+    // USBCTLREG cannot be re-enabled here after a full clock-gate cycle.
+    screen_puts("USB: preserving ROM gates");
+#else
     clock_gate(reg1, 0);
     clock_gate(reg2, 0);
     clock_gate(reg3, 0);
@@ -1831,6 +1840,7 @@ static void usb_bringup(dt_node_t *otgphyctrl)
     clock_gate(reg1, 1);
     clock_gate(reg2, 1);
     clock_gate(reg3, 1);
+#endif
     // A10X and A11 are cursed, but ofc not in the same way
     switch(socnum)
     {
@@ -1856,6 +1866,10 @@ static void usb_bringup(dt_node_t *otgphyctrl)
             *(volatile uint32_t*)(gSynopsysComplexBase + 0x5c) = 0x108;
             break;
     }
+#if PONGO_T8020_J171A
+    // ROM already configured and locked this PHY for the DFU receive session.
+    screen_puts("USB: retaining ROM PHY");
+#else
     *(volatile uint32_t *)(gSynopsysOTGBase + 0x8) = cfg0;
     *(volatile uint32_t *)(gSynopsysOTGBase + 0xc) = cfg1;
     *(volatile uint32_t*)(gSynopsysOTGBase) |= 1;
@@ -1866,6 +1880,7 @@ static void usb_bringup(dt_node_t *otgphyctrl)
     spin(20);
     *(volatile uint32_t*)(gSynopsysOTGBase + 0x4) &= ~2;
     spin(1500);
+#endif
 }
 
 void usb_init(void)
@@ -1923,6 +1938,9 @@ void usb_init(void)
     uint32_t otg_irq = regs.otg_irq;
     usb_dma_map = regs.dma_map;
 
+#if PONGO_T8020_J171A
+    screen_puts("USB: allocating DMA");
+#endif
     uint64_t dma_page_v = (uint64_t) alloc_contig(4 * DMA_BUFFER_SIZE);
     uint64_t dma_page_p = vatophys_static((void*)dma_page_v);
     bzero((void*)dma_page_v,4 * DMA_BUFFER_SIZE);
@@ -1934,6 +1952,9 @@ void usb_init(void)
     usb_usbtask_handoff_mode = 0;
     usb_bringup(otgphyctrl);
 
+#if PONGO_T8020_J171A
+    screen_puts("USB: mapping DMA");
+#endif
     if (usb_dma_map && !usb_dma_map(dma_page_p, 4 * DMA_BUFFER_SIZE)) {
         panic("Failed to establish USB DMA mapping");
     }
@@ -1956,6 +1977,9 @@ void usb_init(void)
 
     ep_out_activate(&ep0_out, 0, 0, EP0_MAX_PACKET_SIZE);
     ep_in_activate(&ep0_in, 0, 0, EP0_MAX_PACKET_SIZE, 0);
+#if PONGO_T8020_J171A
+    screen_puts("USB: endpoints ready");
+#endif
 
     ep0_out.default_xfer_dma_data = (void *)   (dma_page_v + 0 * DMA_BUFFER_SIZE);
     ep0_out.default_xfer_dma_phys = (uint32_t) (dma_page_p + 0 * DMA_BUFFER_SIZE);
@@ -1970,7 +1994,9 @@ void usb_init(void)
     ep2_out.default_xfer_dma_phys = (uint32_t) (dma_page_p + 3 * DMA_BUFFER_SIZE);
     ep2_out.default_xfer_dma_size = DMA_BUFFER_SIZE;
 
+#if !PONGO_T8020_J171A
     *(volatile uint32_t*)(gSynopsysOTGBase + 0x4) |= 2;
+#endif
 
     if (usb_usbtask_handoff_mode) {
         usbtask_niq = alloc_contig(sizeof(struct task));
@@ -1985,6 +2011,9 @@ void usb_init(void)
     else task_register(&usb_task, usb_main);
     enable_interrupts();
     command_register("synopsys", "prints a synopsysotg register dump", (void*)USB_DEBUG_PRINT_REGISTERS);
+#if PONGO_T8020_J171A
+    screen_puts("USB: IRQ ready");
+#endif
 }
 
 static void usb_reap(void)

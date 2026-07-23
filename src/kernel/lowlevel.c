@@ -373,6 +373,23 @@ int sync_exc(uint64_t* state) {
         return 0;
     }
 
+    // Readable one-line fault triage: map the faulting PC to a loaded module
+    // (e.g. the KPF module) so a photo of the screen pins the exact code.
+    {
+        uint64_t elr = state[0x100/8];
+        uint64_t far = state[0x108/8];
+        uint64_t esr = state[0xf8/8];
+        uint64_t moff = 0;
+        const char *mname = pongo_module_for_addr(elr, &moff);
+        // Also dump the faulting instruction word and the ESR class, so the
+        // crash is self-identifying even if the hex offset is hard to read.
+        uint32_t insn = *(volatile uint32_t*)elr;
+        if (mname)
+            fiprintf(stderr, "\n=== FAULT %s+0x%llx insn=%08x EC=%02llx FAR=0x%llx ===\n", mname, moff, insn, (esr >> 26) & 0x3f, far);
+        else
+            fiprintf(stderr, "\n=== FAULT ELR=0x%llx insn=%08x EC=%02llx FAR=0x%llx ===\n", elr, insn, (esr >> 26) & 0x3f, far);
+    }
+
     if (dis_int_count != 1) {
         print_state(state);
         panic("caught sync exception with interrupts held");
